@@ -108,14 +108,18 @@ jobs:
       - name: Install pinned Python build dependencies
         run: python -m pip install -r games/totk/requirements.txt
 
-      - name: Run synthetic touch and Android packaging tests
-        run: |
-          games/totk/tests/touch_pad/run.sh
-          if [[ -f tests/test_touch_controls.py ]]; then
-            python -m unittest discover -s tests -p 'test_touch_controls.py' -v
-          fi
-          python -m unittest discover -s tests -p 'test_companion_gate.py' -v
-          python -m unittest discover -s tests -p 'test_android_apk.py' -v
+      - name: Run native touch controller tests
+        run: games/totk/tests/touch_pad/run.sh
+
+      - name: Run optional touch UI tests
+        if: hashFiles('tests/test_touch_controls.py') != ''
+        run: python -m unittest discover -s tests -p 'test_touch_controls.py' -v
+
+      - name: Run companion lifecycle gate tests
+        run: python -m unittest discover -s tests -p 'test_companion_gate.py' -v
+
+      - name: Run Android packaging tests
+        run: python -m unittest discover -s tests -p 'test_android_apk.py' -v
 
       - name: Build pinned Mesa Turnip driver
         run: games/totk/android/turnip/build.sh
