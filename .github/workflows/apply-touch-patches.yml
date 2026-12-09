@@ -1,0 +1,46 @@
+name: Apply TotK touch controls patches
+
+on:
+  push:
+    branches:
+      - feature/touch-controls-layout-editor
+    paths:
+      - .github/workflows/apply-touch-patches.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/touch-controls-layout-editor
+          fetch-depth: 0
+
+      - name: Reconstruct patch bundle
+        run: |
+          cat .github/patches/totk-touch-patches.tar.gz.b64 .github/patches/totk-touch-patches.part2.b64 | base64 --decode > /tmp/totk-touch-patches.tar.gz
+          mkdir -p /tmp/totk-touch-patches
+          tar -xzf /tmp/totk-touch-patches.tar.gz -C /tmp/totk-touch-patches
+
+      - name: Apply patches in declared order
+        run: |
+          cd /tmp/totk-touch-patches
+          git -C "$GITHUB_WORKSPACE" apply --check touch-controls.patch
+          git -C "$GITHUB_WORKSPACE" apply touch-controls.patch
+          git -C "$GITHUB_WORKSPACE" apply --check layout-editor.patch
+          git -C "$GITHUB_WORKSPACE" apply layout-editor.patch
+
+      - name: Commit applied implementation
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          rm -f .github/patches/totk-touch-patches.tar.gz.b64 .github/patches/totk-touch-patches.part2.b64
+          rmdir .github/patches 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: add touch controls and layout editor [apply-touch-patches]"
+          git push origin HEAD:feature/touch-controls-layout-editor
