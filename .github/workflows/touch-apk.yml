@@ -116,7 +116,21 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_touch_controls.py' -v
 
       - name: Run companion lifecycle gate tests
-        run: python -m unittest discover -s tests -p 'test_companion_gate.py' -v
+        shell: bash
+        run: |
+          set +e
+          python -m unittest discover -s tests -p 'test_companion_gate.py' -v > "$RUNNER_TEMP/companion-gate.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/companion-gate.log"
+          if [[ $result -ne 0 ]]; then
+            detail="$(tail -n 60 "$RUNNER_TEMP/companion-gate.log")"
+            detail="${detail//'%'/'%25'}"
+            detail="${detail//$'\r'/'%0D'}"
+            detail="${detail//$'\n'/'%0A'}"
+            echo "::error title=Companion gate failure::$detail"
+          fi
+          exit "$result"
 
       - name: Run Android packaging tests
         run: python -m unittest discover -s tests -p 'test_android_apk.py' -v
