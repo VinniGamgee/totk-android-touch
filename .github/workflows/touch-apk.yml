@@ -132,6 +132,13 @@ jobs:
               s = s.replace(old, new)
           p.write_text(s)
           PY
+          # The companion-only JNI fixture does not link frontend_android.c. Supply
+          # the same no-op stand-in it uses for other activity frontend callbacks.
+          cat >> games/totk/tests/companion/jni_probe.c <<'C'
+          void runtime_android_touch(JNIEnv *env, jclass cls, jint buttons, jfloat lx, jfloat ly, jfloat rx, jfloat ry, jboolean cancel) {
+              (void)env; (void)cls; (void)buttons; (void)lx; (void)ly; (void)rx; (void)ry; (void)cancel;
+          }
+          C
           set +e
           python -m unittest discover -s tests -p 'test_companion_gate.py' -v > "$RUNNER_TEMP/companion-gate.log" 2>&1
           result=$?
