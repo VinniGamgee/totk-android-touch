@@ -19,7 +19,7 @@ jobs:
       - name: Apply TotK touch controls and layout editor
         if: github.ref == 'refs/heads/feature/touch-controls-layout-editor'
         run: |
-          cat .github/patches/totk-touch-patches.tar.gz.b64 .github/patches/totk-touch-patches.part2.b64 | base64 --decode > "$RUNNER_TEMP/totk-touch-patches.tar.gz"
+          python3 -c 'import base64, pathlib; p=pathlib.Path(".github/patches"); out=pathlib.Path(__import__("os").environ["RUNNER_TEMP"])/"totk-touch-patches.tar.gz"; out.write_bytes(base64.b64decode((p/"totk-touch-patches.tar.gz.b64").read_text()+(p/"totk-touch-patches.part2.b64").read_text()))'
           mkdir -p "$RUNNER_TEMP/totk-touch-patches"
           tar -xzf "$RUNNER_TEMP/totk-touch-patches.tar.gz" -C "$RUNNER_TEMP/totk-touch-patches"
           git apply --check "$RUNNER_TEMP/totk-touch-patches/touch-controls.patch"
