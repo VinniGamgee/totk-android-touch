@@ -1,0 +1,146 @@
+name: Touch test APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/touch-zip-v120
+    paths:
+      - '.github/workflows/touch-apk.yml'
+      - 'games/totk/android/**'
+      - 'games/totk/runtime/**'
+      - 'games/totk/tools/totk_xlate/**'
+      - 'games/totk/assets/**'
+      - 'tests/**'
+      - 'games/totk/tests/**'
+      - 'tools/ci_build_touch.py'
+      - 'vendor/ryujinx/**'
+      - 'games/totk/requirements.txt'
+  pull_request:
+    paths:
+      - '.github/workflows/touch-apk.yml'
+      - 'games/totk/android/**'
+      - 'games/totk/runtime/**'
+      - 'games/totk/tools/totk_xlate/**'
+      - 'games/totk/assets/**'
+      - 'tests/**'
+      - 'games/totk/tests/**'
+      - 'tools/ci_build_touch.py'
+      - 'vendor/ryujinx/**'
+      - 'games/totk/requirements.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
+      TURNIP_VARIANTS: release
+      TURNIP_WORK: ${{ github.workspace }}/.ci-build/turnip
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare upstream 1.2.0 with touch patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat touch-patch.part*.b64 | base64 -d | gzip -d > "$RUNNER_TEMP/touch-v120.patch"
+          git fetch --depth=1 https://github.com/AurelioB/totk-android.git d78a28efcb8cdd392547a4b414981f8ce2fc3e18
+          git checkout --detach --force FETCH_HEAD
+          test "$(git rev-parse HEAD)" = d78a28efcb8cdd392547a4b414981f8ce2fc3e18
+          git apply --check "$RUNNER_TEMP/touch-v120.patch"
+          git apply "$RUNNER_TEMP/touch-v120.patch"
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.14.0'
+          cache: pip
+          cache-dependency-path: games/totk/requirements.txt
+
+      - name: Set up Java 17
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up .NET 10 for NativeAOT translator
+        uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5
+        with:
+          dotnet-version: '10.0.100'
+
+      - name: Install host build tools and Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends --allow-downgrades \
+            build-essential clang cmake curl git make ninja-build pkg-config python3-venv unzip zip zlib1g-dev \
+            'bison=2:3.8.2+dfsg-1ubuntu0.26.04.1' \
+            'flex=2.6.4-8.2build2' 'm4=1.4.21-1' \
+            'glslang-tools=16.2.0-2' 'spirv-tools=2026.1-1'
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install \
+            'platform-tools' \
+            'platforms;android-33' \
+            'build-tools;35.0.0' \
+            'ndk;28.2.13676358'
+          test -f "$ANDROID_NDK_HOME/source.properties"
+          grep -F 'Pkg.Revision = 28.2.13676358' "$ANDROID_NDK_HOME/source.properties"
+
+      - name: Install pinned Python build dependencies
+        run: python -m pip install -r games/totk/requirements.txt
+
+      - name: Run synthetic touch and Android packaging tests
+        run: |
+          games/totk/tests/touch_pad/run.sh
+          if [[ -f tests/test_touch_controls.py ]]; then
+            python -m unittest discover -s tests -p 'test_touch_controls.py' -v
+          fi
+          python -m unittest discover -s tests -p 'test_companion_gate.py' -v
+          python -m unittest discover -s tests -p 'test_android_apk.py' -v
+
+      - name: Build pinned Mesa Turnip driver
+        run: games/totk/android/turnip/build.sh
+
+      - name: Build, sign, verify, and audit isolated test APK
+        run: |
+          set -euo pipefail
+          python tools/ci_build_touch.py \
+            --ndk "$ANDROID_NDK_HOME" \
+            --sdk "$ANDROID_HOME" \
+            --turnip "$TURNIP_WORK/packages/release/driver.so" \
+            --work "$GITHUB_WORKSPACE/.ci-build/release" \
+            --out "$GITHUB_WORKSPACE/TotK-Touch-CI-EPHEMERAL.apk" \
+            --version-code "$((200000 + GITHUB_RUN_NUMBER))" \
+            --version-name "1.0.0-touch.${GITHUB_RUN_NUMBER}"
+          sha256sum TotK-Touch-CI-EPHEMERAL.apk > TotK-Touch-CI-EPHEMERAL.apk.sha256
+          cat TotK-Touch-CI-EPHEMERAL.apk.sha256
+          cat > TotK-Touch-CI.txt <<'EOF'
+          Test build only. Package com.aure.totk.touch is separate and cannot update the official com.aure.totk app.
+          It is signed with a fresh temporary CI key, not the upstream or Touch release key, so it also cannot update
+          a previous CI build. Uninstalling the previous CI build may remove its app data. This APK contains no game files.
+          EOF
+
+      - name: Upload installable test APK and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: TotK-Touch-CI-ephemeral-${{ github.sha }}
+          path: |
+            TotK-Touch-CI-EPHEMERAL.apk
+            TotK-Touch-CI-EPHEMERAL.apk.sha256
+            TotK-Touch-CI.txt
+          if-no-files-found: error
+          retention-days: 7
